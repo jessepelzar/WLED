@@ -165,3 +165,18 @@ int main(){
   assert.doesNotMatch(fs.readFileSync(path.join(root,'loomx/ui/settings_sec.htm'),'utf8'),/name="(NO|OP|OW)"/);
 });
 // AI: end
+
+test('VX8i identifies its own OTA release and blocks a saved VX8 choice',()=>{
+  const {ctx,requests,events}=context();
+  ctx.S.info.release='VX8i';
+  assert.equal(ctx.otaRunningModel(),'VX8i');
+  let reason;
+  ctx.otaError=(title)=>{reason=title};
+  ctx.installOtaUpdate(manifest);
+  assert.equal(reason,'Controller mismatch');
+  assert.equal(requests.length,0);
+  assert.equal(events.length,0);
+  ctx.S.ota.model='VX8i';
+  ctx.installOtaUpdate({...manifest,model:'VX8i'});
+  assert.equal(ctx.title,'Authorize firmware update');
+});
