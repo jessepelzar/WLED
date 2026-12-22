@@ -538,7 +538,7 @@ function decodeColorOrder(code,rgbw){
   return rgbw?order+'W':order;
 }
 /* The controller maps include UART and strapping pins wired to onboard outputs. */
-var BOARD_PINS={VX4:[16,3,1,4],VX8:[0,1,2,3,4,5,12,13]};
+var BOARD_PINS={VX4:[16,3,1,4],VX8:[0,1,2,3,4,5,12,13],VX8i:[1,2,3,4,5,12,13,14]};
 var PINS=[0,1,2,3,4,5,12,13,14,15,16,17,18,19,21,22,23,25,26,27,32,33];
 var RISKY={0:'strapping pin',1:'UART TX',2:'strapping pin',3:'UART RX',12:'strapping pin',15:'strapping pin'};
 var typeOf=function(n){for(var i=0;i<TYPES.length;i++)if(TYPES[i].n===n)return TYPES[i];return TYPES[0]};
@@ -658,8 +658,8 @@ var api={
         wifiConfigured:false,ethernetConnected:false,mode:'offline',apIp:'',arch:info.arch||'esp32',
         release:info.release||'',loomx:info.loomx||'',loomxVer:info.loomx_ver||''};
       syncNetworkInfo(info,null);
-      if(!S.ota.model&&/^(VX4|VX8)$/.test(S.info.release)){
-        S.ota.model=S.info.release;
+      if(otaRunningModel()&&S.ota.model!==otaRunningModel()){
+        S.ota.model=otaRunningModel();
         saveOtaPrefs();
       }
       S.on=st.outputPower==null?!!st.on:!!st.outputPower; S.bri=st.masterBri==null?(st.bri==null?128:st.bri):st.masterBri;
@@ -883,7 +883,8 @@ var OTA_PREFS_KEY='loomx.ota.v1';
 var OTA_ORIGIN='https://kjcccohhtrjewpasjvic.supabase.co';
 var OTA_MANIFESTS={
   VX4:OTA_ORIGIN+'/storage/v1/object/public/firmware/VX4/latest.json',
-  VX8:OTA_ORIGIN+'/storage/v1/object/public/firmware/VX8/latest.json'
+  VX8:OTA_ORIGIN+'/storage/v1/object/public/firmware/VX8/latest.json',
+  VX8i:OTA_ORIGIN+'/storage/v1/object/public/firmware/VX8i/latest.json'
 };
 var OTA_CHECK_TIMEOUT_MS=8000;
 function loadOtaPrefs(){
@@ -892,7 +893,7 @@ function loadOtaPrefs(){
     var raw=localStorage.getItem(OTA_PREFS_KEY);
     if(!raw) return p;
     var saved=JSON.parse(raw);
-    if(saved.model==='VX4'||saved.model==='VX8') p.model=saved.model;
+    if(Object.hasOwn(BOARD_PINS,saved.model)) p.model=saved.model;
     if(saved.installed&&typeof saved.installed==='object') p.installed=saved.installed;
   }catch(e){}
   return p;
@@ -2102,10 +2103,11 @@ function sheetControllerType(){
   var selected=S.ota.model||otaRunningModel();
   sheet('Board type',
     '<div class="note w"><i></i><span><b>Choose the controller connected to this node</b>'+
-      'VX4 and VX8 use different output maps. The updater will only download the matching firmware.</span></div>'+
+      'VX4, VX8 and VX8i use different output maps. The updater will only download the matching firmware.</span></div>'+
     '<div class="fldrow"><span class="lbl">Controller</span><div class="seg" id="otaModelSeg">'+
       '<button data-model="VX4" class="'+(selected==='VX4'?'on':'')+'">VX4</button>'+
       '<button data-model="VX8" class="'+(selected==='VX8'?'on':'')+'">VX8</button>'+
+      '<button data-model="VX8i" class="'+(selected==='VX8i'?'on':'')+'">VX8i</button>'+
     '</div></div>'+
     '<div class="foot" style="text-align:left">Running firmware: '+
       esc(S.info.release||'unidentified')+' &middot; WLED '+esc(S.info.ver||'unknown')+'.</div>'+
@@ -2113,6 +2115,7 @@ function sheetControllerType(){
       '<button class="btn pri" id="otaModelSave" '+(selected?'':'disabled')+'>Save</button></div>',
   function(){
     $$('#otaModelSeg button').forEach(function(b){
+      b.disabled=!!otaRunningModel()&&b.dataset.model!==otaRunningModel();
       b.onclick=function(){
         selected=b.dataset.model;
         $$('#otaModelSeg button').forEach(function(x){x.classList.toggle('on',x===b)});
@@ -2121,7 +2124,7 @@ function sheetControllerType(){
     });
     $('#otaModelCancel').onclick=closeSheet;
     $('#otaModelSave').onclick=function(){
-      if(selected!=='VX4'&&selected!=='VX8') return;
+      if(!Object.hasOwn(BOARD_PINS,selected)||(otaRunningModel()&&selected!==otaRunningModel())) return;
       $('#otaModelSave').disabled=true;
       api.setControllerOutputs(selected).then(function(){
         S.ota.model=selected;
@@ -2162,6 +2165,7 @@ function validateOtaManifest(m){
 }
 function otaRunningModel(){
   var r=String(S.info.release||'').toUpperCase();
+  if(r==='VX8I') return 'VX8i';
   return r==='VX4'||r==='VX8'?r:'';
 }
 function otaInstalledVersion(){
@@ -2311,7 +2315,7 @@ function fetchOtaManifest(attempt){
   });
 }
 function checkOtaUpdate(){
-  if(!otaManifestUrl()){ otaError('Choose a controller type','Select VX4 or VX8 in Settings first.'); return }
+  if(!otaManifestUrl()){ otaError('Choose a controller type','Select VX4, VX8 or VX8i in Settings first.'); return }
   function attempt(number){
     otaProgress(number===1?'Checking Supabase':'Trying Supabase again',
       (number===1?'Reading':'Retrying')+' the latest '+S.ota.model+
@@ -2544,7 +2548,7 @@ function sheetFirmware(){
       '<button class="btn pri" style="width:100%" id="otaCheck" '+
         (S.ota.model?'':'disabled')+'>Check for update</button>'+
     '</div>'+
-    (!S.ota.model?'<div class="foot">Choose VX4 or VX8 under Controller type before checking for updates.</div>':
+    (!S.ota.model?'<div class="foot">Choose VX4, VX8 or VX8i under Controller type before checking for updates.</div>':
       '<div class="foot">Downloads stay on your local network except for the public Supabase release. '+
         'No API key is stored on the node.</div>')+
     '<div class="fldrow"><button class="btn quiet" style="width:100%" id="otaLocal">'+

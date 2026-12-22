@@ -26,7 +26,7 @@ def create_release(source):
     if release_name_def:
         release_name = release_name_def.replace("\\\"", "")
         variant = env["PIOENV"]
-        if variant in ("vx4", "vx8"):
+        if variant in ("vx4", "vx8", "vx8i"):
             version_path = pathlib.Path(env["PROJECT_DIR"]) / "loomx" / "VERSION"
             loomx_version = version_path.read_text(encoding="utf-8").strip()
             if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", loomx_version):
