@@ -1465,7 +1465,7 @@ void BusManager::prepareCountPreviews(std::vector<BusConfig>& configs) {
       config.countPreview = previous->countPreview;
     else if (!boot && config.count > 0) config.countPreview.start(now);
   }
-  while (!canAllShow()) yield();
+  std::vector<Bus*> shrinking;
   for (auto &bus : busses) {
     if (!bus->isDigital() || !bus->isOk()) continue;
     uint8_t pins[OUTPUT_MAX_PINS] = {255, 255, 255, 255, 255};
@@ -1479,10 +1479,20 @@ void BusManager::prepareCountPreviews(std::vector<BusConfig>& configs) {
     }
     if (retained >= bus->getLength()) continue;
     bus->countPreview = {}; // otherwise the preview would turn cleared pixels white
+    shrinking.push_back(bus.get());
+  }
+  if (shrinking.empty()) return;
+  // LEDs keep their last color and no later frame reaches the removed ones, so
+  // send black twice in case one frame arrives garbled. Every output is shown:
+  // parallel I2S transmits only once all of its outputs were handed a frame,
+  // while RMT skips the outputs that did not change.
+  for (unsigned pass = 0; pass < 2; pass++) {
+    while (!canAllShow()) yield();
     // Clear the full old run: reversed outputs map logical tail indices to the
     // opposite end, and resizing changes that mapping before the next frame.
-    for (unsigned i = 0; i < bus->getLength(); i++) bus->setPixelColor(i, 0);
-    bus->show();
+    for (Bus *bus : shrinking)
+      for (unsigned i = 0; i < bus->getLength(); i++) bus->setPixelColor(i, 0);
+    for (auto &bus : busses) if (bus->isDigital() && bus->isOk()) bus->show();
   }
 }
 

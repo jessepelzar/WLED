@@ -1,0 +1,21 @@
+# Loomx controller firmware changelog
+
+The server build adds an entry here for every release. It takes the title of each
+merged pull request, or the first line of each commit.
+
+## 1.0.34 (2026-12-27)
+
+- Same firmware as 1.0.33, built a second time
+
+## 1.0.33 (2026-12-27)
+
+- Tests, Identify and color calibration light every output, also when the board had one segment per output
+- A home test ends an output test that is still flashing
+- Buttons for 10 pixels up or down on each output
+- LEDs removed by a lower count receive black twice, also with parallel outputs
+- Outputs follow each other on a freshly erased board instead of all starting at pixel 0
+- Removing an output sets it to 0 pixels, so the board saves it and later changes
+
+## 1.0.32 (2026-12-22)
+
+- First VX8i firmware, for the QuinLED Dig-Octa Brainboard-32-8L v4

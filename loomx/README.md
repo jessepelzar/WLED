@@ -167,6 +167,9 @@ Changing an output's pixel count lights its complete configured run in dim
 white for two seconds, then fades it to black over one second. Further count
 changes restart the indicator. Shrinking or deleting an output sends black
 through the old driver before releasing it, so removed pixels do not stay lit.
+The black frame covers the full old length and is sent twice, because no later
+frame reaches the removed LEDs. All outputs are shown together for it, since the
+parallel I2S driver transmits only once each of its outputs has a frame.
 Zero-count digital outputs retain their pin, type, brightness and other settings
 as disabled outputs; increasing from zero starts the same preview.
 
@@ -182,3 +185,32 @@ bus configuration and digital pixel writer with a simulated LED driver. After
 flashing, check increasing and decreasing counts, rapid changes, zero and back,
 reversed/RGBW outputs, and two outputs with different counts. Confirm the exact
 lit length and fade on hardware, also with master brightness zero and live data.
+
+## Output tests
+
+Every test, Identify and color calibration sends one segment with its exact pixel
+range and removes all other segments. Sending a color without a range only reaches
+whatever segment 0 covers: with one segment per output (`light.aseg`, the stock LED
+settings page), a restored preset or an interrupted output test, that was a single
+output and the others stayed dark. Starting a home test also ends an output test
+that is still flashing.
+
+`tools/output-test-coverage-test.js` runs the page's real test code against the
+firmware's real segment code for those cases. After flashing, check White on Home
+with every output connected, then Test output on each one.
+
+## Pixel counts and addresses
+
+Each output card changes its count by 1 or 10 per press, or by typing. Rapid
+presses are saved once.
+
+VX4, VX8 and VX8i always have every output, and the firmware ignores a save that
+lists fewer. Removing an output on the page therefore sets it to 0 pixels in its
+place; adding one uses the first output with 0 pixels. `tools/output-removal-test.js`
+covers this.
+
+On a first boot the outputs follow each other (0-29, 30-59, ...), as the page and
+live data expect. Firmware up to 1.0.32 started all of them at pixel 0, so they
+mirrored each other, and saved that to `cfg.json`. Those boards keep it after an
+update until a pixel count is saved once. `tools/default-outputs-test.js` runs the
+first-boot setup with the VX4, VX8 and VX8i build flags.

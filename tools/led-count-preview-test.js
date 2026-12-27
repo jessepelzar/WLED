@@ -93,6 +93,23 @@ class BusDigital:public Bus {public:
  void setPixelColor(unsigned,uint32_t)override;void renderCountPreview();
 };
 ${paint}
+// Real LEDs latch only what is transmitted. Parallel outputs share one transfer,
+// which starts after every one of them was shown (NeoPixelBus I2S mux).
+struct Strip:public Bus {
+ std::vector<uint32_t> buffer,leds;std::vector<Strip*>* group=nullptr;bool shown=false,dirty=false;unsigned sent=0;
+ Strip(unsigned count,unsigned start):Bus(22,start,0,count),buffer(count,0xffffff),leds(count,0xffffff){}
+ void setPixelColor(unsigned i,uint32_t c)override{buffer.at(i)=countPreview.level>=0?0x303030:c;dirty=true;}
+ void transmit(){leds=buffer;sent++;shown=dirty=false;}
+ void show()override{
+  if(!group){if(dirty)transmit();return;}
+  shown=true;for(auto s:*group)if(!s->shown)return;
+  for(auto s:*group)s->transmit();
+ }
+};
+Strip& strip(unsigned pin,unsigned len,unsigned start,std::vector<Strip*>* group){
+ auto bus=std::make_unique<Strip>(len,start);bus->pin=pin;bus->group=group;auto& r=*bus;if(group)group->push_back(&r);
+ BusManager::busses.push_back(std::move(bus));return r;
+}
 BusConfig cfg(unsigned pin,unsigned len,unsigned start=0){uint8_t pins[5]={(uint8_t)pin,255,255,255,255};return BusConfig(22,pins,start,len);}
 Bus& add(unsigned pin,unsigned len,unsigned start=0,bool rev=false){
  auto bus=std::make_unique<Bus>(22,start,0,len,rev);bus->pin=pin;bus->wire.assign(len,0xffffff);
@@ -113,6 +130,18 @@ int main(int argc,char**argv){assert(argc==2);String scenario=argv[1];
    BusManager::prepareCountPreviews(next);
    for(auto c:old.wire)assert(c==0);for(auto c:other.wire)assert(c==0xffffff);
    assert(next[0].countPreview.active&&!next[1].countPreview.active);
+  }
+ }
+ if(scenario=="latched"){
+  for(bool parallel:{false,true})for(unsigned count:{0u,1u,40u}){
+   BusManager::busses.clear();std::vector<Strip*> group;auto g=parallel?&group:nullptr;
+   auto& first=strip(16,50,0,g);auto& second=strip(26,10,50,g);
+   first.countPreview.start(1);first.countPreview.update(2);
+   std::vector<BusConfig> next={cfg(16,count),cfg(26,10,count)};BusManager::prepareCountPreviews(next);
+   for(auto c:first.leds)assert(c==0);for(auto c:second.leds)assert(c==0xffffff);
+   assert(first.sent==2&&second.sent==(parallel?2u:0u));
+   std::vector<BusConfig> grown={cfg(16,60),cfg(26,10,60)};BusManager::prepareCountPreviews(grown);
+   assert(first.sent==2); // raising a count needs no black frame
   }
  }
  if(scenario=="grow"){
@@ -170,6 +199,7 @@ execFileSync('c++',['-std=c++17','-Wall','-Wextra',path.join(directory,'test.cpp
 for(const [scenario,description] of Object.entries({
   timing:'holds for two seconds, fades to black, then releases the overlay; handles clock rollover',
   shrink:'shrinking clears latched pixels, including reversed outputs, without clearing other pins',
+  latched:'removed LEDs receive black twice before their driver is released, also with parallel outputs',
   grow:'growing previews only the changed output despite shifted logical addresses',
   repeat:'repeated edits restart the fade; unrelated writes keep its original deadline',
   zero:'zero count clears the output and is retained by the config and disabled driver; increasing from zero previews',
