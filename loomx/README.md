@@ -3,6 +3,8 @@
 This repository keeps Loomx firmware changes on the `loomx` branch while
 tracking official, stable WLED releases from `wled/WLED`.
 
+New here? Start with [Get the code](GET-THE-CODE.md).
+
 ## Where Loomx changes belong
 
 - Put replacement web UI files in `loomx/ui/`, using the same relative paths as
@@ -51,9 +53,8 @@ versioning, such as `1.0.0`. PlatformIO embeds that value in `/json/info`, while
 the Supabase publisher writes the same value to each controller manifest and
 release record.
 
-`Build and Upload WLED.command` increments the patch number at the start of
-every build run, then embeds and publishes that same new version for both VX4
-and VX8. A failed build does not reuse its number on the next run.
+A push to `loomx` raises the version, updates `loomx/CHANGELOG.md`, builds and
+publishes all three boards. See "Releases" below.
 
 Every PlatformIO build also verifies that the selected version is embedded in
 both controller binaries and writes clearly named local artifacts:
@@ -62,6 +63,31 @@ both controller binaries and writes clearly named local artifacts:
 build_output/release/Loomx_WLED_<version>_VX4.bin
 build_output/release/Loomx_WLED_<version>_VX8.bin
 ```
+
+## Releases
+
+`.github/workflows/loomx-release.yml` runs on every push to `loomx`; pull requests
+get the same build without publishing. `loomx/tools/release.mjs` chooses the version,
+writes the changelog and packs the files, `loomx/tools/push-release.sh` puts the
+release commit and its `loomx-v` tag on `loomx`. Tests: `tools/loomx-release-test.js`.
+
+The files reach the boards through the Supabase function in
+`loomx/server/publish-firmware` (project loomx-control). It accepts only a signed
+GitHub token of this workflow on `loomx`, checks every file, refuses versions that are
+not newer, and changes `latest.json` last. No Supabase key is stored on GitHub. Deploy
+it with "Verify JWT" off, because it checks the GitHub token itself. Its checks:
+
+```sh
+deno test --allow-read loomx/server/publish-firmware/core.check.ts
+```
+
+The job uses the GitHub environment `firmware-release`. Add yourself there as a
+required reviewer to approve each release before boards can see it.
+
+If a release stops halfway, use "Re-run failed jobs"; it continues with the same files.
+
+`Build and Upload WLED.command` still publishes from a Mac without GitHub. Pull first,
+and commit and push `loomx/VERSION` afterwards, or the two will use the same numbers.
 
 ## Stable WLED updates
 

@@ -1,3 +1,12 @@
+> ### Loomx controller firmware
+>
+> This is WLED with the Loomx web page, for the VX4, VX8 and VX8i controllers.
+>
+> - **[Get the code](loomx/GET-THE-CODE.md)**: download, build, and send changes
+> - **[Finished firmware](https://github.com/jessepelzar/WLED/releases)** and **[changelog](loomx/CHANGELOG.md)**
+>
+> WLED's own readme follows.
+
 <p align="center">
   <img src="/images/wled_logo_akemi.png">
   <a href="https://github.com/wled-dev/WLED/releases"><img src="https://img.shields.io/github/release/wled-dev/WLED.svg?style=flat-square"></a>
