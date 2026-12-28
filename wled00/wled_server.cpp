@@ -414,8 +414,12 @@ void initServer()
     request->send(response);
   });
 
+  // The Loomx page also handles first setup, so WLED's welcome page is gone.
+  // Old links and browser tabs land on the controls.
   server.on(F("/welcome"), HTTP_GET, [](AsyncWebServerRequest *request){
-    serveSettings(request);
+    AsyncWebServerResponse *response = request->beginResponse(302);
+    response->addHeader(F("Location"), F("/"));
+    request->send(response);
   });
 
   server.on(F("/reset"), HTTP_GET, [](AsyncWebServerRequest *request){
@@ -726,11 +730,7 @@ void initServer()
 
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *request) {
     if (captivePortal(request)) return;
-    if (!showWelcomePage || request->hasArg(F("sliders"))) {
-      handleStaticContent(request, F("/index.htm"), 200, FPSTR(CONTENT_TYPE_HTML), PAGE_index, PAGE_index_length);
-    } else {
-      serveSettings(request);
-    }
+    handleStaticContent(request, F("/index.htm"), 200, FPSTR(CONTENT_TYPE_HTML), PAGE_index, PAGE_index_length);
   });
 
 #ifndef WLED_DISABLE_2D
@@ -871,7 +871,6 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
   }
   else if (url.indexOf("/update") >= 0) subPage = SUBPAGE_UPDATE; // update page, for PIN check
   //else if (url.indexOf("/edit")   >= 0) subPage = 10;
-  else subPage = SUBPAGE_WELCOME;
 
   bool pinRequired = !correctPIN && strlen(settingsPIN) > 0 && (subPage > (WLED_WIFI_CONFIGURED ? SUBPAGE_MENU : SUBPAGE_WIFI) && subPage < SUBPAGE_LOCK);
   if (pinRequired) {
@@ -969,7 +968,6 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
     case SUBPAGE_PINREQ  :  content = PAGE_settings_pin;  len = PAGE_settings_pin_length; code = 401;                 break;
     case SUBPAGE_CSS     :  content = PAGE_settingsCss;   len = PAGE_settingsCss_length;  contentType = FPSTR(CONTENT_TYPE_CSS); break;
     case SUBPAGE_JS      :  serveSettingsJS(request); return;
-    case SUBPAGE_WELCOME :  content = PAGE_welcome;       len = PAGE_welcome_length;       break;
     default:                content = PAGE_settings;      len = PAGE_settings_length;      break;
   }
   handleStaticContent(request, "", code, contentType, content, len);

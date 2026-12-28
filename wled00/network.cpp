@@ -519,7 +519,6 @@ void WiFiEvent(WiFiEvent_t event)
       char hostname[64] = {'\0'}; // any "hostname" within a Fully Qualified Domain Name (FQDN) must not exceed 63 characters
       getWLEDhostname(hostname, sizeof(hostname), true); // create DNS name based on mDNS name if set, or fall back to standard WLED server name
       ETH.setHostname(hostname);
-      showWelcomePage = false;
       break;
       }
     case ARDUINO_EVENT_ETH_DISCONNECTED:

@@ -579,6 +579,8 @@ function syncNetworkInfo(info,cfg){
   var configured=cfg&&cfg.nw&&cfg.nw.ins;
   var configuredSsid=configured&&configured.length?String(configured[0].ssid||''):'';
   var savedSsid=String(wifi.saved_ssid||configuredSsid||S.info.savedSsid||'');
+  /* Without saved Wi-Fi the firmware reports WLED's placeholder name. */
+  if(wifi.configured===false||savedSsid==='Your_Network') savedSsid='';
   var inferredConnected=!wifi.ap&&validBssid(wifi.bssid);
   var wifiConnected=typeof wifi.connected==='boolean'?wifi.connected:inferredConnected;
   var ethernetConnected=!!wifi.ethernet||wifi.mode==='ethernet';
