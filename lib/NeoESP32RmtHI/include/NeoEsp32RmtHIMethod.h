@@ -36,7 +36,8 @@ License along with NeoPixel.  If not, see
 
 namespace NeoEsp32RmtHiMethodDriver {
     // Install the driver for a specific channel, specifying timing properties
-    esp_err_t Install(rmt_channel_t channel, uint32_t rmtBit0, uint32_t rmtBit1, uint32_t resetDuration);
+    // lastByteBits (1..8): how many bits, MSB first, are sent from the final byte of each write
+    esp_err_t Install(rmt_channel_t channel, uint32_t rmtBit0, uint32_t rmtBit1, uint32_t resetDuration, uint8_t lastByteBits = 8);
 
     // Remove the driver on a specific channel
     esp_err_t Uninstall(rmt_channel_t channel);
@@ -49,8 +50,10 @@ namespace NeoEsp32RmtHiMethodDriver {
     esp_err_t WaitForTxDone(rmt_channel_t channel, TickType_t wait_time);
 };
 
-template<typename T_SPEED, typename T_CHANNEL> class NeoEsp32RmtHIMethodBase
+// V_LAST_BYTE_BITS < 8 is for protocols whose frame is not a whole number of bytes
+template<typename T_SPEED, typename T_CHANNEL, uint8_t V_LAST_BYTE_BITS = 8> class NeoEsp32RmtHIMethodBase
 {
+    static_assert(V_LAST_BYTE_BITS >= 1 && V_LAST_BYTE_BITS <= 8, "last byte must send 1 to 8 bits");
 public:
     typedef NeoNoSettings SettingsObject;
 
@@ -108,7 +111,7 @@ public:
         config.clk_div = T_SPEED::RmtClockDivider;
 
         ESP_ERROR_CHECK(rmt_config(&config));   // Uses ESP library
-        ESP_ERROR_CHECK(NeoEsp32RmtHiMethodDriver::Install(_channel.RmtChannelNumber, T_SPEED::RmtBit0, T_SPEED::RmtBit1, T_SPEED::RmtDurationReset));
+        ESP_ERROR_CHECK(NeoEsp32RmtHiMethodDriver::Install(_channel.RmtChannelNumber, T_SPEED::RmtBit0, T_SPEED::RmtBit1, T_SPEED::RmtDurationReset, V_LAST_BYTE_BITS));
     }
 
     void Update(bool maintainBufferConsistency)

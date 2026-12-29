@@ -228,6 +228,7 @@ extern "C" void ld_include_hli_vectors_rmt();   // an object with an address, bu
 struct NeoEsp32RmtHIChannelState {
     uint32_t rmtBit0, rmtBit1;
     uint32_t resetDuration;
+    uint8_t lastByteBits;       // bits sent from the final byte, MSB first
 
     const byte* txDataStart;    // data array
     const byte* txDataEnd;      // one past end
@@ -246,8 +247,9 @@ constexpr size_t rmtBatchSize =  RMT_MEM_ITEM_NUM / 2;
 // Fill the RMT buffer memory
 // This is implemented using many arguments instead of passing the structure object to ensure we do only one lookup
 // All the arguments are passed in registers, so they don't need to be looked up again
-static void IRAM_ATTR RmtFillBuffer(uint8_t channel, const byte** src_ptr, const byte* end, uint32_t bit0, uint32_t bit1, size_t* offset_ptr, size_t reserve) {
+static void IRAM_ATTR RmtFillBuffer(uint8_t channel, const byte** src_ptr, const byte* end, uint32_t bit0, uint32_t bit1, size_t* offset_ptr, size_t reserve, size_t lastByteBits) {
     // We assume that (rmtToWrite % 8) == 0
+    // Only the final byte may be shorter than 8 bits, so every other byte still starts on an 8 item boundary
     size_t rmtToWrite = rmtBatchSize - reserve;
     rmt_item32_t* dest =(rmt_item32_t*)  &RMTMEM.chan[channel].data32[*offset_ptr + reserve]; // write directly in to RMT memory
     const byte* psrc = *src_ptr;
@@ -257,13 +259,14 @@ static void IRAM_ATTR RmtFillBuffer(uint8_t channel, const byte** src_ptr, const
     if (psrc != end) {
         while (rmtToWrite > 0) {
             uint8_t data = *psrc;
-            for (uint8_t bit = 0; bit < 8; bit++)
+            const size_t bits = (psrc + 1 == end) ? lastByteBits : 8;
+            for (size_t bit = 0; bit < bits; bit++)
             {
                 dest->val = (data & 0x80) ? bit1 : bit0;
                 dest++;
                 data <<= 1;
             }
-            rmtToWrite -= 8;
+            rmtToWrite -= bits;  // a short final byte leaves room, so the end event follows it directly
             psrc++;
 
             if (psrc == end) {
@@ -296,8 +299,8 @@ static void IRAM_ATTR RmtStartWrite(uint8_t channel, NeoEsp32RmtHIChannelState& 
     dest[7] = fill;
 
     // Fill the remaining buffer with real data
-    RmtFillBuffer(channel, &state.txDataCurrent, state.txDataEnd, state.rmtBit0, state.rmtBit1, &state.rmtOffset, 8);
-    RmtFillBuffer(channel, &state.txDataCurrent, state.txDataEnd, state.rmtBit0, state.rmtBit1, &state.rmtOffset, 0);
+    RmtFillBuffer(channel, &state.txDataCurrent, state.txDataEnd, state.rmtBit0, state.rmtBit1, &state.rmtOffset, 8, state.lastByteBits);
+    RmtFillBuffer(channel, &state.txDataCurrent, state.txDataEnd, state.rmtBit0, state.rmtBit1, &state.rmtOffset, 0, state.lastByteBits);
 
     // Start operation
     rmt_ll_clear_tx_thres_interrupt(&RMT, channel);
@@ -313,7 +316,7 @@ extern "C" void IRAM_ATTR NeoEsp32RmtMethodIsr(void *arg) {
         if (driverState[channel]) {            
             // Normal case
             NeoEsp32RmtHIChannelState& state = *driverState[channel];
-            RmtFillBuffer(channel, &state.txDataCurrent, state.txDataEnd, state.rmtBit0, state.rmtBit1, &state.rmtOffset, 0);
+            RmtFillBuffer(channel, &state.txDataCurrent, state.txDataEnd, state.rmtBit0, state.rmtBit1, &state.rmtOffset, 0, state.lastByteBits);
         } else {
             // Danger - another driver got invoked?
             rmt_ll_tx_stop(&RMT, channel);
@@ -359,7 +362,7 @@ static inline bool _RmtStatusIsTransmitting(rmt_channel_t channel, uint32_t stat
 }
 
 
-esp_err_t NeoEsp32RmtHiMethodDriver::Install(rmt_channel_t channel, uint32_t rmtBit0, uint32_t rmtBit1, uint32_t reset) {
+esp_err_t NeoEsp32RmtHiMethodDriver::Install(rmt_channel_t channel, uint32_t rmtBit0, uint32_t rmtBit1, uint32_t reset, uint8_t lastByteBits) {
     // Validate channel number
     if (channel >= RMT_CHANNEL_MAX) {
         return ESP_ERR_INVALID_ARG;
@@ -415,6 +418,7 @@ esp_err_t NeoEsp32RmtHiMethodDriver::Install(rmt_channel_t channel, uint32_t rmt
     state->rmtBit0 = rmtBit0;
     state->rmtBit1 = rmtBit1;
     state->resetDuration = reset;
+    state->lastByteBits = lastByteBits;
 
     // Initialize hardware
     rmt_ll_tx_stop(&RMT, channel);

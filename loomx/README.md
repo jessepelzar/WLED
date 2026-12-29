@@ -118,6 +118,16 @@ of discarding Loomx work or shipping an unvalidated update.
 - `loomx`: stable WLED plus Loomx changes; this is the fork's default branch
 - `main`: untouched upstream development history
 
+## SM16714PHT outputs
+
+The LED type list offers `SM16714PHT RGBW` (type 37) and `SM16714PHT RGB` (type 38) for each output. The RGB type sends the same frame with white always 0.
+
+The chip holds a current gain per color. The driver appends those 20 gain bits to every frame, so an LED that loses power gets its current setting back with the next frame. Levels run from 1 to 32: `current = 2.5 mA + 1.2 mA * (level - 1)`. The default is level 13 (16.9 mA). Check the current limit of the LED product before raising it.
+
+Levels are stored per output as `hw.led.ins[].gain = [red, green, blue, white]`. To change them live without rebuilding the outputs, post `{"hw":{"led":{"outputGain":[{"id":0,"gain":[13,13,13,13]}]}}}` to `/json/cfg`.
+
+The frame has no padding: 32 bits per LED, 20 gain bits, then at least 200 us low. `lib/NeoESP32RmtHI` sends the partial last byte. Only the classic ESP32 boards (VX4, VX8, VX8i) support this type.
+
 ## Output brightness and locks
 
 Open an output on Home (or its Brightness button under Outputs) to set 0–100%.

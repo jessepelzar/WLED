@@ -38,6 +38,7 @@ using String=std::string; using byte=uint8_t;
 #define GET_BIT(v,b) (((v)>>(b))&1)
 #define TYPE_WS2812_1CH_X3 18
 #define TYPE_WS2812_WWA 19
+#define TYPE_SM16714_RGB 38
 #define IC_INDEX_WS2812_1CH_3X(i) ((i)/3)
 #define R(c) (((c)>>16)&255)
 #define G(c) (((c)>>8)&255)
