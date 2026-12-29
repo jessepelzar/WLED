@@ -3,6 +3,14 @@
 The server build adds an entry here for every release. It takes the title of each
 merged pull request, or the first line of each commit.
 
+## 1.0.35 (2026-12-29)
+
+- New SM16714PHT RGBW and RGB LED types, with adjustable LED current
+- LEDs past the set count stay dark on SM16714PHT outputs, up to 512 per output
+- Every board opens on the Loomx page instead of the WLED welcome screen
+- More space around the output buttons
+- VX4 temperature sensor keeps reading while LEDs are busy
+
 ## 1.0.34 (2026-12-27)
 
 - Same firmware as 1.0.33, built a second time
