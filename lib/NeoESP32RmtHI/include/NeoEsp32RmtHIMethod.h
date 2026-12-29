@@ -36,8 +36,11 @@ License along with NeoPixel.  If not, see
 
 namespace NeoEsp32RmtHiMethodDriver {
     // Install the driver for a specific channel, specifying timing properties
-    // lastByteBits (1..8): how many bits, MSB first, are sent from the final byte of each write
-    esp_err_t Install(rmt_channel_t channel, uint32_t rmtBit0, uint32_t rmtBit1, uint32_t resetDuration, uint8_t lastByteBits = 8);
+    // minLeadBytes != 0 selects padded frames: zero bytes are inserted before the last tailBytes of each write
+    // until at least minLeadBytes precede them, and only lastByteBits (1..8) bits, MSB first, are sent from
+    // the final byte. Without padding lastByteBits and tailBytes are not used.
+    esp_err_t Install(rmt_channel_t channel, uint32_t rmtBit0, uint32_t rmtBit1, uint32_t resetDuration,
+                      uint8_t lastByteBits = 8, size_t minLeadBytes = 0, size_t tailBytes = 0);
 
     // Remove the driver on a specific channel
     esp_err_t Uninstall(rmt_channel_t channel);
@@ -50,10 +53,12 @@ namespace NeoEsp32RmtHiMethodDriver {
     esp_err_t WaitForTxDone(rmt_channel_t channel, TickType_t wait_time);
 };
 
-// V_LAST_BYTE_BITS < 8 is for protocols whose frame is not a whole number of bytes
-template<typename T_SPEED, typename T_CHANNEL, uint8_t V_LAST_BYTE_BITS = 8> class NeoEsp32RmtHIMethodBase
+// The V_ parameters describe a padded frame, see Install(). V_LAST_BYTE_BITS < 8 is for protocols whose
+// frame is not a whole number of bytes
+template<typename T_SPEED, typename T_CHANNEL, uint8_t V_LAST_BYTE_BITS = 8, size_t V_MIN_LEAD_BYTES = 0, size_t V_TAIL_BYTES = 0> class NeoEsp32RmtHIMethodBase
 {
     static_assert(V_LAST_BYTE_BITS >= 1 && V_LAST_BYTE_BITS <= 8, "last byte must send 1 to 8 bits");
+    static_assert(V_LAST_BYTE_BITS == 8 || (V_MIN_LEAD_BYTES > 0 && V_TAIL_BYTES > 0), "a short last byte needs a padded frame with a tail");
 public:
     typedef NeoNoSettings SettingsObject;
 
@@ -111,7 +116,7 @@ public:
         config.clk_div = T_SPEED::RmtClockDivider;
 
         ESP_ERROR_CHECK(rmt_config(&config));   // Uses ESP library
-        ESP_ERROR_CHECK(NeoEsp32RmtHiMethodDriver::Install(_channel.RmtChannelNumber, T_SPEED::RmtBit0, T_SPEED::RmtBit1, T_SPEED::RmtDurationReset, V_LAST_BYTE_BITS));
+        ESP_ERROR_CHECK(NeoEsp32RmtHiMethodDriver::Install(_channel.RmtChannelNumber, T_SPEED::RmtBit0, T_SPEED::RmtBit1, T_SPEED::RmtDurationReset, V_LAST_BYTE_BITS, V_MIN_LEAD_BYTES, V_TAIL_BYTES));
     }
 
     void Update(bool maintainBufferConsistency)

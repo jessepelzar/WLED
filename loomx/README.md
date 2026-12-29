@@ -126,7 +126,9 @@ The chip holds a current gain per color. The driver appends those 20 gain bits t
 
 Levels are stored per output as `hw.led.ins[].gain = [red, green, blue, white]`. To change them live without rebuilding the outputs, post `{"hw":{"led":{"outputGain":[{"id":0,"gain":[13,13,13,13]}]}}}` to `/json/cfg`.
 
-The frame has no padding: 32 bits per LED, 20 gain bits, then at least 200 us low. `lib/NeoESP32RmtHI` sends the partial last byte. Only the classic ESP32 boards (VX4, VX8, VX8i) support this type.
+A frame is 32 bits per LED, black pixels up to 512 in total, the 20 gain bits, then at least 200 us low. LEDs past the configured count (skipped LEDs included) therefore stay dark on strips of up to 512 LEDs per output, with nothing to set. On a strip longer than 512 with a lower count, one LED still lights: number 513, or the one right after the count when the count is 512 or more. A frame takes about 21 ms for any count up to 512, so keep the target frame rate at the default 42 fps or lower.
+
+`lib/NeoESP32RmtHI` generates the padding in its interrupt, so it needs no RAM, and sends the partial last byte. These outputs always use RMT, even if a configuration asks for I2S. Only the classic ESP32 boards (VX4, VX8, VX8i) support this type.
 
 ## Output brightness and locks
 

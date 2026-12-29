@@ -144,10 +144,14 @@ void UsermodTemperature::setup() {
 }
 
 void UsermodTemperature::loop() {
-  if (!enabled || !sensorFound || strip.isUpdating()) return;
+  if (!enabled || !sensorFound) return;
 
   static uint8_t errorCount = 0;
+  static unsigned long lastRun = 0;
   unsigned long now = millis();
+  // long LED frames can keep the strip busy almost all the time: wait for a gap, but not forever
+  if (strip.isUpdating() && now - lastRun < 100) return;
+  lastRun = now;
 
   // check to see if we are due for taking a measurement
   // lastMeasurement will not be updated until the conversion

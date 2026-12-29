@@ -106,6 +106,10 @@ constexpr size_t  WLED_MAX_USERMOD_PALETTES     = WLED_USERMOD_PALETTE_ID_BASE -
 constexpr uint8_t GAIN_LEVEL_MIN = 1;
 constexpr uint8_t GAIN_LEVEL_MAX = 32;
 constexpr uint8_t GAIN_LEVEL_DEFAULT = 13;  // 16.9mA
+// Every SM16714PHT frame covers at least this many pixels, padded with black. A chip takes the first 32 bits
+// it sees, so LEDs beyond a shorter frame would show the gain bits as color. 512 covers 500 LED runs and
+// lasts 20.8ms, which is still above the default 42 FPS.
+constexpr uint16_t SM16714_MIN_FRAME_PIXELS = 512;
 // AI: end
 // WLED_MAX_BUSSES was used to define the size of busses[] array which is no longer needed
 // instead it will help determine max number of buses that can be defined at compile time
