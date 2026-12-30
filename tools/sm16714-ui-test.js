@@ -12,7 +12,7 @@ const plain=value=>JSON.parse(JSON.stringify(value));
 const settle=()=>new Promise(resolve=>setTimeout(resolve,150));
 
 function element(extra){
-  return Object.assign({dataset:{},style:{},value:'',textContent:'',checked:false,innerHTML:'',
+  return Object.assign({dataset:{},style:{},value:'',textContent:'',checked:false,classList:{toggle(){}},innerHTML:'',
     attributes:{},setAttribute(k,v){this.attributes[k]=v},addEventListener(){}},extra);
 }
 function page(outs){
@@ -43,8 +43,7 @@ function page(outs){
   cut('function pad2(','function paintPower(');
   cut('function otaRunningModel(','function otaInstalledVersion(');
   cut('function freePin(','function renderSetupIfOpen(');
-  cut('var A_WARM=','$(\'#btnGlobal\')');
-  cut('function sheetGlobal()','function sheetPorts()');
+  cut('var A_WARM=','$(\'#btnPorts\')');
   return {ctx,requests,elements,lists};
 }
 const output=(type,extra)=>Object.assign(
@@ -116,15 +115,11 @@ test('the button shows a range, ignoring the white level on RGB',()=>{
   assert.equal(ctx.gainLabel(output(RGBW,{gain:[8,13,13,13]})),'LED current 10.9\u2013\u206016.9\u00a0mA');
   assert.equal(ctx.gainLabel(output(RGB,{gain:[1,1,1,32]})),'LED current 2.5\u00a0mA');
 });
-test('apply to all outputs selects the native order for a SM16714PHT type',async()=>{
+test('the All outputs type selects the native order for a SM16714PHT type',()=>{
   const {ctx}=page([output(WS,{order:'GRB'}),output(SK,{order:'GRBW',gain:[2,2,2,2]})]);
-  ctx.sheetGlobal();
-  ctx.$('#gType').value=RGBW;ctx.$('#gType').onchange();
-  assert.match(ctx.$('#gOrder').innerHTML,/<option selected>RGBW</);
-  ctx.$('#gType').value=SK;ctx.$('#gType').onchange();
-  assert.doesNotMatch(ctx.$('#gOrder').innerHTML,/selected/);
-  ctx.$('#gType').value=RGB;ctx.$('#gOrder').value='RGB';ctx.$('#gApply').onclick();
-  assert.deepEqual(plain(ctx.S.outs.map(o=>[o.type,o.order])),[[RGB,'RGB'],[RGB,'RGB']]);
+  ctx.renderOuts();
+  ctx.$('#allType').value=RGBW;ctx.$('#allType').onchange();
+  assert.deepEqual(plain(ctx.S.outs.map(o=>[o.type,o.order])),[[RGBW,'RGBW'],[RGBW,'RGBW']]);
   assert.deepEqual(plain(ctx.S.outs[1].gain),[2,2,2,2]);
 });
 test('amps use the used channels; existing types are unchanged',()=>{

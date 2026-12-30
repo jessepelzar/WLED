@@ -189,6 +189,14 @@ A frame is 32 bits per LED, black pixels up to 512 in total, the 20 gain bits, t
 
 `lib/NeoESP32RmtHI` generates the padding in its interrupt, so it needs no RAM, and sends the partial last byte. These outputs always use RMT, even if a configuration asks for I2S. Only the classic ESP32 boards (VX4, VX8, VX8i) support this type.
 
+## All outputs, white LED and off refresh
+
+The **All outputs** card at the top of the Outputs page sets LED type, color order, white LED mode and off refresh for every output. Changing one of them there turns its switch on and writes only that setting to all outputs. Changing one output to something else turns the switch off and leaves the other outputs alone. Settings that differ read **Mixed**. Turning the switch on by hand while something is mixed asks first, then copies those four settings from output 1. The switch is stored as `hw.led.setAll`.
+
+White LED modes are WLED's own (`hw.led.ins[].rgbwm`): 0 Off, 1 Brighter, 2 Accurate, 3 Dual, 4 Max. They show on RGBW types only. If a global white mode was set in the WLED settings, the page shows it on every output, and the next save moves it to the outputs (`hw.led.rgbwm = 255`). Off refresh is `hw.led.ins[].ref`; TM1814 always uses it.
+
+The page does not show WLED's Swap, Reversed and Skip first LEDs. As before, a save from the Loomx page resets those three.
+
 ## Output brightness and locks
 
 Open an output on Home (or its Brightness button under Outputs) to set 0–100%.
@@ -216,6 +224,16 @@ firmware, known saved factory names (`WLED`, `Dig-Octa-32-8L`, `VX4`, `VX8`,
 `Loomx Node`, and AP names `WLED-AP`, `Loomx-AP`, `Loomx Node`) migrate to
 `Loomx`. Configuration records `id.loomxNames` so subsequent explicit name edits
 are preserved, including edits back to an old factory name. No reset is needed.
+
+The default AP password is `loomx1234` on every board (`DEFAULT_AP_PASS` in
+`wled00/const.h`). It applies to fresh and factory-reset boards. A password already
+saved in `wsec.json`, including the old default `wled1234`, survives an update.
+The controller never reports its saved password, so the Access point sheet leaves
+the field empty and sends a password only when one is typed (8 to 63 characters).
+
+Editing the node name (pencil on the home page, or Setup) also sets the AP SSID
+to the same name and restarts the node. The AP password is kept. The AP name can
+still be changed on its own afterwards, until the next node name edit.
 
 The Wi-Fi dialog and overlaid Wi-Fi settings page start a scan with
 `GET /json/net?scan=1` and poll with `scan=0`. The response retains `networks`
