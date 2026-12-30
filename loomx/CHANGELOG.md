@@ -3,6 +3,12 @@
 The server build adds an entry here for every release. It takes the title of each
 merged pull request, or the first line of each commit.
 
+## 1.0.36 (2026-12-30)
+
+- Keep the LED type list open on the outputs page until a choice is made
+- Add white LED, off refresh and All outputs controls to the outputs page
+- Set the global settings apart from the single outputs
+
 ## 1.0.35 (2026-12-29)
 
 - New SM16714PHT RGBW and RGB LED types, with adjustable LED current
