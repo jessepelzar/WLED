@@ -217,6 +217,10 @@ firmware, known saved factory names (`WLED`, `Dig-Octa-32-8L`, `VX4`, `VX8`,
 `Loomx`. Configuration records `id.loomxNames` so subsequent explicit name edits
 are preserved, including edits back to an old factory name. No reset is needed.
 
+Editing the node name (pencil on the home page, or Setup) also sets the AP SSID
+to the same name and restarts the node. The AP password is kept. The AP name can
+still be changed on its own afterwards, until the next node name edit.
+
 The Wi-Fi dialog and overlaid Wi-Fi settings page start a scan with
 `GET /json/net?scan=1` and poll with `scan=0`. The response retains `networks`
 and adds `scan`: `running`, `complete`, or `error`. Empty completed scans are
