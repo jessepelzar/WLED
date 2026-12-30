@@ -3,6 +3,10 @@
 The server build adds an entry here for every release. It takes the title of each
 merged pull request, or the first line of each commit.
 
+## 1.0.37 (2026-12-30)
+
+- Open the update screen straight from a link in Apollo
+
 ## 1.0.36 (2026-12-30)
 
 - Edit the node name from the home page, access point follows it
