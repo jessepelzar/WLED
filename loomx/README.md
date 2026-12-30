@@ -191,7 +191,7 @@ A frame is 32 bits per LED, black pixels up to 512 in total, the 20 gain bits, t
 
 ## All outputs, white LED and off refresh
 
-The **All outputs** card at the top of the Outputs page sets LED type, color order, white LED mode and off refresh for every output. Changing one of them there turns its switch on and writes only that setting to all outputs. Changing one output to something else turns the switch off and leaves the other outputs alone. Settings that differ read **Mixed**. Turning the switch on by hand while something is mixed asks first, then copies those four settings from output 1. The switch is stored as `hw.led.setAll`.
+The lighter **Global settings** band on the Outputs page holds what applies to the whole controller. Its **All outputs** card sets LED type, color order, white LED mode and off refresh for every output. Changing one of them there turns its switch on and writes only that setting to all outputs. Changing one output to something else turns the switch off and leaves the other outputs alone. Settings that differ read **Mixed**. Turning the switch on by hand while something is mixed asks first, then copies those four settings from output 1. The switch is stored as `hw.led.setAll`.
 
 White LED modes are WLED's own (`hw.led.ins[].rgbwm`): 0 Off, 1 Brighter, 2 Accurate, 3 Dual, 4 Max. They show on RGBW types only. If a global white mode was set in the WLED settings, the page shows it on every output, and the next save moves it to the outputs (`hw.led.rgbwm = 255`). Off refresh is `hw.led.ins[].ref`; TM1814 always uses it.
 
