@@ -11,33 +11,77 @@ const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'loomx/ui/index.htm'), 'utf8');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 function context(responses) {
-  const requests = [], waits = [];
+  const requests = [], waits = [], timers = new Set(), clock = {now:0};
+  // A response may be a value, an Error, a promise, or HANG (never answers).
   const ctx = {MOCK:false, S:{net:{profiles:[]}, info:{}, ap:{ssid:'Loomx'}},
     clamp:(v,a,b)=>Math.min(b,Math.max(a,v)),
-    req:async(url,body)=>{requests.push({url,body});const result=responses.shift();if(result instanceof Error) throw result;return result},
-    wait:()=>new Promise(resolve=>waits.push(resolve))};
+    req:async(url,body)=>{requests.push({url,body});const result=responses.shift();
+      if(result===HANG) return new Promise(()=>{});if(result instanceof Error) throw result;return result},
+    wait:ms=>new Promise(resolve=>waits.push(()=>{clock.now+=ms;resolve()})),
+    Date:{now:()=>clock.now},
+    setTimeout:(fn,ms)=>{const timer={fn,ms};timers.add(timer);return timer},
+    clearTimeout:timer=>timers.delete(timer)};
   vm.createContext(ctx);
   vm.runInContext(html.slice(html.indexOf('var wifiScanPromise='),html.indexOf('function busesFrom')),ctx);
-  return {ctx,requests,waits};
+  return {ctx,requests,waits,timers,clock};
 }
+const HANG = Symbol('no reply');
+// Advance the fake clock through waits, then request timeouts, until nothing is left.
+async function drain({waits,timers,clock}){
+  for(let i=0;i<500;i++){
+    await flush();
+    if(waits.length){waits.shift()();continue}
+    const timer=timers.values().next().value;
+    if(!timer) return;
+    timers.delete(timer);clock.now+=timer.ms;timer.fn();
+  }
+  assert.fail('scan never settled');
+}
+const net=(ssid,rssi,enc=3)=>({ssid,rssi,enc});
+const complete=(...networks)=>({scan:'complete',networks});
+const running={scan:'running',networks:[]};
+const plain=value=>JSON.parse(JSON.stringify(value));
+const urls=requests=>requests.map(r=>r.url.replace('/json/net?scan=',''));
 test('one scan polls until completion and repeated presses share it',async()=>{
   const {ctx,requests,waits}=context([{scan:'running',networks:[]},{scan:'running',networks:[]},
     {scan:'complete',networks:[{ssid:'Weak',rssi:-80,enc:0},{ssid:'Secure',rssi:-40,enc:3},
       {ssid:'Secure',rssi:-70,enc:3},{ssid:'',rssi:-30,enc:0}]}]);
   const first=ctx.api.scan();assert.equal(first,ctx.api.scan());
   let done=false;first.then(()=>done=true);
-  await flush();assert.equal(done,false);assert.equal(requests.length,1);
-  waits.shift()();await flush();assert.equal(done,false);
-  waits.shift()();const list=await first;
+  await flush();assert.equal(done,false);assert.equal(requests.length,2);
+  waits.shift()();const list=await first;assert.equal(done,true);
   assert.deepEqual(JSON.parse(JSON.stringify(list)),[{ssid:'Secure',rssi:-40,lock:true},{ssid:'Weak',rssi:-80,lock:false}]);
-  assert.deepEqual(requests.map(r=>r.url),['/json/net?scan=1','/json/net?scan=0','/json/net?scan=0']);
+  assert.deepEqual(urls(requests),['0','1','0']);
 });
-test('empty completion stops; failures reject and allow a fresh retry',async()=>{
-  for(const response of [{scan:'error',networks:[]},new Error('Offline'),{networks:[]}]){
-    const {ctx,requests}=context([response,{scan:'complete',networks:[]}]);
-    await assert.rejects(ctx.api.scan());assert.equal(ctx.wifiScanPromise,null);
-    assert.equal((await ctx.api.scan()).length,0);assert.equal(requests.length,2);
+test('dropped and timed out requests are retried with the same scan flag',async()=>{
+  const run=context([new Error('Offline'),running,HANG,running,complete(net('Home',-40))]);
+  const scan=run.ctx.api.scan();await drain(run);
+  assert.equal((await scan)[0].ssid,'Home');
+  assert.deepEqual(urls(run.requests),['0','0','1','1','0']);
+});
+test('error replies restart the scan',async()=>{
+  const failed={scan:'error',networks:[]};
+  const run=context([failed,failed,running,failed,running,complete(net('Home',-40))]);
+  const scan=run.ctx.api.scan();await drain(run);
+  assert.equal((await scan).length,1);
+  assert.deepEqual(urls(run.requests),['0','1','1','0','1','0']);
+});
+test('the 20 s budget ends a scan that never completes and allows a new one',async()=>{
+  for(const reply of [running,{scan:'error',networks:[]},new Error('Offline'),HANG]){
+    const run=context(Array(100).fill(reply));
+    const rejected=assert.rejects(run.ctx.api.scan(),/Please try again/);
+    await drain(run);await rejected;
+    assert.ok(run.clock.now>=20000&&run.clock.now<=20750,String(run.clock.now));
+    assert.equal(run.ctx.wifiScanPromise,null);
   }
+});
+test('merge keeps shown positions, appends new names, drops gone ones, ignores empty results',async()=>{
+  const run=context([complete(),complete(net('A',-40),net('B',-50),net('C',-60)),
+    complete(),complete(net('D',-30),net('C',-35),net('A',-80)),complete(),complete()]);
+  const names=async()=>plain(await run.ctx.api.scan()).map(n=>n.ssid);
+  assert.deepEqual(await names(),['A','B','C']);
+  assert.deepEqual(await names(),['A','C','D']);
+  assert.deepEqual(await names(),['A','C','D']);
 });
 test('selected secure and open networks save credentials and preserve addresses',async()=>{
   for(const pass of ['test-password','']){
@@ -80,23 +124,79 @@ function sheetContext(responses){
   return result;
 }
 test('Wi-Fi sheet keeps loading during slow scan and ignores obsolete dialogs',async()=>{
-  const {ctx,waits}=sheetContext([{scan:'running',networks:[]},{scan:'complete',networks:[]}]);
+  const {ctx,waits}=sheetContext([running,running,complete()]);
   ctx.sheetWifi();await flush();assert.match(ctx.$('#wifiBody').innerHTML,/spin/);
   ctx.sheetWifi();await flush();waits.shift()();await flush();
   assert.doesNotMatch(ctx.$('#wifiBody').innerHTML,/spin/);assert.match(ctx.$('#wifiBody').innerHTML,/No networks found/);
   ctx.$('#wManual').onclick();assert.equal(ctx.title,'Other network');
 });
 test('scan and join errors replace loading with a retry action',async()=>{
-  const {ctx}=sheetContext([{scan:'error',networks:[]},{error:1}]);
-  ctx.sheetWifi();await flush();assert.ok(ctx.$('#wRetry'));assert.doesNotMatch(ctx.$('#wifiBody').innerHTML,/spin/);
+  const responses=Array(100).fill({scan:'error',networks:[]});
+  const run=sheetContext(responses), {ctx}=run;
+  ctx.sheetWifi();await drain(run);assert.ok(ctx.$('#wRetry'));assert.doesNotMatch(ctx.$('#wifiBody').innerHTML,/spin/);
+  assert.match(ctx.$('#wifiBody').innerHTML,/Wi-Fi scanning failed\. Please try again\./);
+  responses.length=0;responses.push({error:1});
   ctx.wifiJoin('Chosen',false);ctx.$('#wGo').onclick();await flush();
   assert.equal(ctx.title,'Wi-Fi could not be saved');assert.ok(ctx.$('#wJoinRetry'));
+});
+const shownNames=ctx=>[...ctx.$('#wifiBody').innerHTML.matchAll(/data-s="([^"]*)"/g)].map(m=>m[1]);
+test('stored list is shown before the refresh finishes, and at once on reopening',async()=>{
+  let finish;
+  const run=sheetContext([complete(net('Old',-60),net('A<"B',-70)),new Promise(r=>finish=r),HANG]);
+  const {ctx}=run;
+  ctx.sheetWifi();await flush();
+  assert.deepEqual(shownNames(ctx),['Old','A&lt;&quot;B']);
+  assert.match(ctx.$('#wifiBody').innerHTML,/Refreshing\.\.\./);
+  ctx.sheetWifi();assert.equal(shownNames(ctx).length,2); // no blank while the shared scan runs
+  finish(complete(net('New',-20),net('Old',-90)));await flush();
+  assert.deepEqual(shownNames(ctx),['Old','New']);
+  assert.doesNotMatch(ctx.$('#wifiBody').innerHTML,/spin/);
+  ctx.sheetWifi();assert.deepEqual(shownNames(ctx),['Old','New']);
+});
+test('failed or empty refresh keeps the shown list',async()=>{
+  for(const after of [complete(),{scan:'error',networks:[]},new Error('Offline'),HANG]){
+    const run=sheetContext([complete(net('Kept',-60)),...Array(100).fill(after)]), {ctx}=run;
+    ctx.sheetWifi();await drain(run);
+    assert.deepEqual(shownNames(ctx),['Kept']);
+    assert.doesNotMatch(ctx.$('#wifiBody').innerHTML,/spin|wRetry|No networks/);
+  }
+});
+test('a finished scan does not overwrite another sheet',async()=>{
+  let cached, fresh;
+  const {ctx}=sheetContext([new Promise(r=>cached=r),new Promise(r=>fresh=r)]);
+  ctx.sheetWifi();const body=ctx.$('#wifiBody'), before=body.innerHTML;
+  ctx.wifiManual();
+  cached(complete(net('Late',-50)));await flush();fresh(complete(net('Later',-50)));await flush();
+  assert.equal(ctx.title,'Other network');assert.equal(ctx.$('#wifiBody'),null);
+  assert.equal(body.innerHTML,before);
+});
+test('legacy Wi-Fi settings retry lost requests and failed scans within 20 s',async()=>{
+  const source=fs.readFileSync(path.join(root,'loomx/ui/settings_wifi.htm'),'utf8');
+  const code=source.slice(source.indexOf('var preScanSSID'),source.indexOf('// replace WiFi select'));
+  for(const [replies,expected,message] of [
+    [[new Error('Offline'),HANG,running,{scan:'error'},running,complete()],['1','1','1','0','1','0'],/No networks found/],
+    [Array(100).fill(HANG),null,/Please try again/]]){
+    const elements={scan:{disabled:false},scanStatus:{textContent:''}};
+    const requests=[], timers=new Set(), clock={now:0};
+    const ctx={gId:id=>elements[id],getURL:url=>url,Date:{now:()=>clock.now},
+      setTimeout:(fn,ms)=>{const timer={fn,ms};timers.add(timer);return timer},
+      clearTimeout:timer=>timers.delete(timer),
+      fetch:async url=>{requests.push({url});const reply=replies.shift();
+        if(reply===HANG) return new Promise(()=>{});if(reply instanceof Error) throw reply;
+        return {ok:true,json:async()=>reply}}};
+    vm.createContext(ctx);vm.runInContext(code,ctx);
+    ctx.N();await drain({waits:[],timers,clock});
+    if(expected) assert.deepEqual(urls(requests),expected);
+    else assert.ok(clock.now>=20000&&clock.now<=20750,String(clock.now));
+    assert.match(elements.scanStatus.textContent,message);assert.equal(elements.scan.disabled,false);
+  }
 });
 test('legacy Wi-Fi settings disable repeated presses and wait for actual completion',async()=>{
   const source=fs.readFileSync(path.join(root,'loomx/ui/settings_wifi.htm'),'utf8');
   const elements={scan:{disabled:false},scanStatus:{textContent:''}},timers=[],urls=[];
   const responses=[{scan:'running',networks:[]},{scan:'complete',networks:[]}];
-  const ctx={gId:id=>elements[id],getURL:url=>url,setTimeout:fn=>timers.push(fn),
+  // Only the 750 ms poll delays are queued; request timeouts never fire here.
+  const ctx={gId:id=>elements[id],getURL:url=>url,setTimeout:(fn,ms)=>{if(ms===750) timers.push(fn)},clearTimeout(){},
     fetch:async url=>{urls.push(url);return {ok:true,json:async()=>responses.shift()}}};
   vm.createContext(ctx);vm.runInContext(source.slice(source.indexOf('var preScanSSID'),source.indexOf('// replace WiFi select')),ctx);
   ctx.N();ctx.N();await flush();assert.equal(urls.length,1);assert.equal(elements.scan.disabled,true);
@@ -118,26 +218,35 @@ test('firmware starts once, holds results through polling, reports errors, and r
     const file=path.join(directory,'test.cpp');
     fs.writeFileSync(file,`#include <cassert>\n#include <cstring>\n#include <atomic>\n#include <string>\n#include "${root}/wled00/src/dependencies/json/ArduinoJson-v6.h"
 #define F(x) x
-constexpr int WIFI_SCAN_FAILED=-2,WIFI_SCAN_RUNNING=-1;
+constexpr int WIFI_SCAN_FAILED=-2,WIFI_SCAN_RUNNING=-1,WL_CONNECTED=3;
 unsigned long now=1000;unsigned long millis(){return now;}
-struct {int status=-2,starts=0,startResult=-1;int scanComplete(){return status;}
- int scanNetworks(bool){starts++;return status=startResult;}
+bool apActive=false,forceReconnect=false;uint8_t apClients=0;unsigned long lastReconnectAttempt=1;
+bool isWiFiConfigured(){return false;}
+struct {int result=-2,starts=0;int scanComplete(){return result;}
+ int scanNetworks(bool){starts++;return result=-1;}
+ int status(){return 0;}void disconnect(){}void reconnect(){}
+ bool getAutoReconnect(){return true;}void setAutoReconnect(bool){}
  std::string SSID(int){return "Found";}int RSSI(int){return -42;}
  std::string BSSIDstr(int){return "00:11:22:33:44:55";}int channel(int){return 6;}int encryptionType(int){return 3;}
 } WiFi;
 ${lease}\n${scan}\n${getString}
 int main(){
  DynamicJsonDocument doc(4096);auto root=doc.to<JsonObject>();
- serializeNetworks(root,1);assert(WiFi.starts==1);assert(root["scan"]=="running");assert(isNetworkScanActive());
- doc.clear();root=doc.to<JsonObject>();serializeNetworks(root,1);assert(WiFi.starts==1);
- WiFi.status=1;assert(isNetworkScanActive()); // result is protected before the next browser poll
+ // the request only records the wish; the main loop starts the scan
+ serializeNetworks(root,1);assert(WiFi.starts==0);assert(root["scan"]=="running");assert(isNetworkScanActive());
+ handleNetworkScan();assert(WiFi.starts==1);
+ doc.clear();root=doc.to<JsonObject>();serializeNetworks(root,1);handleNetworkScan();assert(WiFi.starts==1);
+ WiFi.result=1;handleNetworkScan();assert(isNetworkScanActive()); // result is protected before the next browser poll
  doc.clear();root=doc.to<JsonObject>();serializeNetworks(root,0);
  assert(root["scan"]=="complete");assert(root["networks"][0]["ssid"]=="Found");assert(!isNetworkScanActive());assert(WiFi.starts==1);
  doc.clear();root=doc.to<JsonObject>();serializeNetworks(root,0);assert(root["networks"].size()==1);assert(WiFi.starts==1);
- WiFi.status=0;doc.clear();root=doc.to<JsonObject>();serializeNetworks(root,0);assert(root["scan"]=="complete");assert(root["networks"].size()==0);
- WiFi.status=-2;doc.clear();root=doc.to<JsonObject>();serializeNetworks(root,0);assert(root["scan"]=="error");assert(WiFi.starts==1);
- WiFi.startResult=-2;doc.clear();root=doc.to<JsonObject>();serializeNetworks(root,1);assert(root["scan"]=="error");assert(!isNetworkScanActive());
- WiFi.status=1;setNetworkScanPending(true);now+=15001;assert(!isNetworkScanActive());
+ WiFi.result=0;doc.clear();root=doc.to<JsonObject>();serializeNetworks(root,0);assert(root["scan"]=="complete");assert(root["networks"].size()==0);
+ WiFi.result=-2;doc.clear();root=doc.to<JsonObject>();serializeNetworks(root,0);assert(root["scan"]=="error");assert(WiFi.starts==1);
+ // a request that fails until its deadline reports an error
+ doc.clear();root=doc.to<JsonObject>();serializeNetworks(root,1);handleNetworkScan();assert(WiFi.starts==2);
+ WiFi.result=-2;now+=12000;handleNetworkScan();
+ doc.clear();root=doc.to<JsonObject>();serializeNetworks(root,0);assert(root["scan"]=="error");assert(!isNetworkScanActive());
+ WiFi.result=1;setNetworkScanPending(true);now+=15001;assert(!isNetworkScanActive());
  char serverDescription[33]=${init},apSSID[33]=${ap};
  assert(!strcmp(serverDescription,"Loomx"));assert(!strcmp(apSSID,"Loomx"));
  getStringFromJson(serverDescription,"My stage",33);getStringFromJson(apSSID,"Custom AP",33);
