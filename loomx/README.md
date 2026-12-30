@@ -276,6 +276,11 @@ no longer saved. Update controls are directly available regardless of previous
 browser enable/disable preferences. Regression tests are in
 `tools/ota-code-test.js`.
 
+Opening `http://<board>/#updates` goes to Setup, opens the OTA updates sheet and
+starts the update check, also while a live stream is running. It installs
+nothing and the Settings PIN is still required. Pages that cannot update a
+controller themselves can link to it. Tests are in `tools/ota-link-test.js`.
+
 ## LED count indicator
 
 Changing an output's pixel count lights its complete configured run in dim
