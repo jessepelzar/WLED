@@ -261,7 +261,8 @@ int main(){
  char apPass[65]=${apPass};getStringFromJson(apPass,nullptr,65);assert(!strcmp(apPass,"loomx1234"));
  getStringFromJson(apPass,"wled1234",65);assert(!strcmp(apPass,"wled1234"));
 }`);
-    execFileSync('c++',['-std=c++17','-Wall','-Wextra','-Werror',file,'-o',path.join(directory,'test')]);
+    // The extracted part holds a constant whose use lies outside it; clang (the Mac's c++) warns about that.
+    execFileSync('c++',['-std=c++17','-Wall','-Wextra','-Werror','-Wno-unused-const-variable',file,'-o',path.join(directory,'test')]);
     execFileSync(path.join(directory,'test'));
   }finally{fs.rmSync(directory,{recursive:true,force:true})}
 });
