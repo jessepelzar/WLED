@@ -332,10 +332,151 @@ void setNetworkScanPending(bool pending) {
   networkScanPollTime.store(pending ? millis() : 0);
 }
 
+// The driver refuses to scan while the station is connecting, and the core
+// reconnects on almost every failure. A request is therefore only recorded here
+// and then carried out by handleNetworkScan() in the main loop, which is the only
+// place that touches the driver.
+enum class NetworkScanState : uint32_t { Idle, Requested, Running, Complete, Failed };
+static std::atomic<NetworkScanState> networkScanState{NetworkScanState::Idle};
+
+constexpr uint32_t SCAN_MS_PER_CHANNEL = 120;    // IDF default for active scans; keeps the AP's absence short
+constexpr unsigned long SCAN_RETRY_MS = 100;
+constexpr unsigned long SCAN_DEADLINE_MS = 12000;
+constexpr unsigned SCAN_EMPTY_RETRIES = 2;       // a connection attempt can abort a scan, which then looks empty
+
+#ifdef ARDUINO_ARCH_ESP32
+// The core declares a scan failed after 20 x the channel time (2.4 s here), which
+// is too short while the radio also serves the AP. The limit is protected.
+struct NetworkScanTimeout : WiFiScanClass {
+  static void set(uint32_t ms) { _scanTimeout = ms; }
+};
+#endif
+
+// only used by the main loop
+static bool scanInProgress = false;
+static bool scanAutoReconnect = true; // setting to restore afterwards
+static bool scanPausedStation = false;
+static bool scanHadApClient = false;  // a phone can drop off the AP during the scan and return right after it
+static unsigned scanAttempts = 0;
+static unsigned scanEmptyResults = 0;
+static unsigned long scanStartTime = 0;
+static unsigned long scanLastAttempt = 0;
+
+bool isNetworkScanRequested() {
+  const NetworkScanState state = networkScanState.load();
+  return state == NetworkScanState::Requested || state == NetworkScanState::Running;
+}
+
+bool hasNetworkScanFailed() {
+  return networkScanState.load() == NetworkScanState::Failed;
+}
+
+// Safe to call from any task. Has no effect while a request is being served.
+void requestNetworkScan() {
+  NetworkScanState state = networkScanState.load();
+  while (state != NetworkScanState::Requested && state != NetworkScanState::Running) {
+  #ifdef ESP8266
+    // no atomic compare-exchange on this core, and no preemptive tasks either
+    networkScanState.store(NetworkScanState::Requested);
+    break;
+  #else
+    if (networkScanState.compare_exchange_weak(state, NetworkScanState::Requested)) break;
+  #endif
+  }
+}
+
 bool isNetworkScanActive() {
   const unsigned long pollTime = networkScanPollTime.load();
-  return WiFi.scanComplete() == WIFI_SCAN_RUNNING
+  return isNetworkScanRequested()
+    || WiFi.scanComplete() == WIFI_SCAN_RUNNING
     || (pollTime != 0 && millis() - pollTime < 15000);
+}
+
+// True while a finished HTTP scan has not been read. If the reply to scan=1 was
+// lost, the browser asks again: it must get this list, not another scan.
+bool isNetworkScanUncollected() {
+  const unsigned long pollTime = networkScanPollTime.load();
+  return networkScanState.load() == NetworkScanState::Complete && pollTime != 0 && millis() - pollTime < 15000;
+}
+
+static void finishNetworkScan(NetworkScanState result) {
+  WiFi.setAutoReconnect(scanAutoReconnect);
+  // a full lease from here on, so that a dropped phone has time to come back
+  if (networkScanPollTime.load() != 0) setNetworkScanPending(true);
+  if (apActive && (scanHadApClient || apClients > 0)) {
+    // Searching again would disturb the client while it picks a network. Restart
+    // the timer so handleConnection() does not rebuild the AP either.
+    lastReconnectAttempt = millis();
+  } else if (scanPausedStation) {
+    #if defined(ARDUINO_ARCH_ESP32) && defined(WLED_USE_ETHERNET)
+    const bool wired = Network.isEthernetLinkUp();
+    #else
+    constexpr bool wired = false;
+    #endif
+    if (isWiFiConfigured() && !wired) {
+      #ifdef ESP8266
+      forceReconnect = true; // disconnect() erased the station credentials on this core
+      #else
+      WiFi.reconnect();      // same profile, and the AP stays up
+      lastReconnectAttempt = millis(); // give this attempt its full time
+      #endif
+    }
+  }
+  scanInProgress = false;
+  networkScanState.store(result);
+}
+
+void handleNetworkScan() {
+  NetworkScanState state = networkScanState.load();
+  if (state != NetworkScanState::Requested && state != NetworkScanState::Running) return;
+  const unsigned long now = millis();
+
+  if (!scanInProgress) {
+    scanInProgress = true;
+    scanPausedStation = false;
+    scanHadApClient = apClients > 0;
+    scanAttempts = scanEmptyResults = 0;
+    scanStartTime = now;
+    scanAutoReconnect = WiFi.getAutoReconnect();
+    WiFi.setAutoReconnect(false); // otherwise the core restarts the connection under the scan
+  }
+
+  if (state == NetworkScanState::Running) {
+    const int found = WiFi.scanComplete();
+    if (found > 0 || (found == 0 && ++scanEmptyResults > SCAN_EMPTY_RETRIES)) {
+      finishNetworkScan(NetworkScanState::Complete);
+      return;
+    }
+    if (found != WIFI_SCAN_RUNNING) networkScanState.store(state = NetworkScanState::Requested); // try again
+  }
+
+  if (now - scanStartTime >= SCAN_DEADLINE_MS) {
+    finishNetworkScan(NetworkScanState::Failed);
+    return;
+  }
+  if (state != NetworkScanState::Requested || (scanAttempts && now - scanLastAttempt < SCAN_RETRY_MS)) return;
+
+  if (WiFi.scanComplete() == WIFI_SCAN_RUNNING) { // started elsewhere: use its result
+    networkScanState.store(NetworkScanState::Running);
+    return;
+  }
+  scanLastAttempt = now;
+  #ifdef ARDUINO_ARCH_ESP32
+  const int started = WiFi.scanNetworks(true, false, false, SCAN_MS_PER_CHANNEL);
+  #else
+  const int started = WiFi.scanNetworks(true);
+  #endif
+  if (started == WIFI_SCAN_RUNNING) {
+    #ifdef ARDUINO_ARCH_ESP32
+    NetworkScanTimeout::set(8000);
+    #endif
+    networkScanState.store(NetworkScanState::Running);
+  } else if (scanAttempts && WiFi.status() != WL_CONNECTED) {
+    // Not on the first attempt: an associated station still waiting for DHCP can scan.
+    WiFi.disconnect();
+    scanPausedStation = true;
+  }
+  scanAttempts++;
 }
 // AI: end
 
@@ -438,7 +579,9 @@ void WiFiEvent(WiFiEvent_t event)
   switch (event) {
     case ARDUINO_EVENT_WIFI_AP_STADISCONNECTED:
       // AP client disconnected
-      if (--apClients == 0 && isWiFiConfigured()) forceReconnect = true; // no clients reconnect WiFi if awailable
+      // A client also drops briefly when a scan takes the radio off its channel;
+      // handleConnection() restarts the search if it stays away.
+      if (--apClients == 0 && isWiFiConfigured() && !isNetworkScanActive()) forceReconnect = true; // no clients reconnect WiFi if awailable
       DEBUG_PRINTF_P(PSTR("WiFi-E: AP Client Disconnected (%d) @ %lus.\n"), (int)apClients, millis()/1000);
       break;
     case ARDUINO_EVENT_WIFI_AP_STACONNECTED:

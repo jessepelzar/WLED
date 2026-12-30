@@ -25,15 +25,30 @@
 			button.textContent = "Scanning...";
 			gId("scanStatus").textContent = "";
 			// Poll the firmware state; an empty list is also a completed scan.
+			// The radio leaves this device's channel while scanning, so lost or slow
+			// requests are retried and a failed scan is restarted, within 20 s.
+			const deadline = Date.now() + 20000;
+			const failed = "Wi-Fi scanning failed. Please try again.";
+			const pause = () => new Promise(resolve => setTimeout(resolve, 750));
 			function pollScan(start) {
-				return fetch(getURL("/json/net?scan=" + (start ? 1 : 0)), {cache: "no-store"}).then(response => {
-					if (!response.ok) throw new Error("Wi-Fi scan request failed.");
-					return response.json();
-				}).then(json => {
-					if (json.scan === "running") return new Promise(resolve => setTimeout(resolve, 750)).then(() => pollScan(false));
-					if (json.scan !== "complete" || !Array.isArray(json.networks)) throw new Error("Wi-Fi scanning failed. Please try again.");
-					return json;
-				});
+				const left = deadline - Date.now();
+				if (left <= 0) return Promise.reject(new Error(failed));
+				const control = typeof AbortController === "function" ? new AbortController() : null;
+				let timer;
+				return new Promise((resolve, reject) => {
+					timer = setTimeout(() => {
+						if (control) control.abort();
+						reject(new Error(failed));
+					}, Math.min(4000, left));
+					fetch(getURL("/json/net?scan=" + (start ? 1 : 0)), {cache: "no-store", signal: control ? control.signal : undefined}).then(response => {
+						if (!response.ok) throw new Error(failed);
+						return response.json();
+					}).then(resolve, reject);
+				}).finally(() => clearTimeout(timer)).then(json => {
+					if (json.scan === "complete" && Array.isArray(json.networks)) return json;
+					const running = json.scan === "running";
+					return pause().then(() => pollScan(!running));
+				}, () => pause().then(() => pollScan(start)));
 			}
 			// AI: end
 			pollScan(true).then((json) => {
