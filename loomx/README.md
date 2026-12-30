@@ -217,6 +217,10 @@ firmware, known saved factory names (`WLED`, `Dig-Octa-32-8L`, `VX4`, `VX8`,
 `Loomx`. Configuration records `id.loomxNames` so subsequent explicit name edits
 are preserved, including edits back to an old factory name. No reset is needed.
 
+The default AP password is `loomx1234` on every board (`DEFAULT_AP_PASS` in
+`wled00/const.h`). It applies to fresh and factory-reset boards. A password already
+saved in `wsec.json`, including the old default `wled1234`, survives an update.
+
 The Wi-Fi dialog and overlaid Wi-Fi settings page start a scan with
 `GET /json/net?scan=1` and poll with `scan=0`. The response retains `networks`
 and adds `scan`: `running`, `complete`, or `error`. Empty completed scans are
