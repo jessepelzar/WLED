@@ -193,9 +193,25 @@ async function readLive(job) {
 }
 
 async function commitsSince(job, base, target, ...options) {
-	const text = await git(job, "log", ...options, "--format=%s%x1f%b%x1e", `${base}..${target}`);
+	const text = await git(job, "log", ...options, "--format=%H%x1f%P%x1f%s%x1f%b%x1e", `${base}..${target}`);
 	return text.split("\x1e").map(entry => entry.trim()).filter(Boolean)
-		.map(entry => { const [subject, body = ""] = entry.split("\x1f"); return { subject, body }; });
+		.map(entry => {
+			const [hash, parents, subject, body = ""] = entry.split("\x1f");
+			return { hash, parents: parents.split(" "), subject, body };
+		});
+}
+
+// The commits a changelog names. Work merged from our own branches counts commit by
+// commit; a merged pull request or WLED update counts as its merge commit alone.
+async function changesSince(job, base, target) {
+	const commits = await commitsSince(job, base, target, "--reverse"), inside = new Set();
+	for (const { subject, parents: [first, ...merged] } of commits) {
+		if (!/^Merge (pull request|tag|commit) /.test(subject) &&
+			!/^Merge (remote-tracking )?branch .* of \S+[:/]\S+/.test(subject)) continue;
+		for (const parent of merged)
+			for (const hash of (await git(job, "rev-list", `${first}..${parent}`)).split("\n")) inside.add(hash);
+	}
+	return commits.filter(({ hash }) => !inside.has(hash));
 }
 
 async function isAncestor(job, base, target) {
@@ -277,7 +293,7 @@ async function build(job, live, target) {
 		temporary = false;
 		const known = await isAncestor(job, live.commit, target);
 		const all = known ? await commitsSince(job, live.commit, target, "--reverse") : [];
-		const own = known ? await commitsSince(job, live.commit, target, "--reverse", "--first-parent") : [];
+		const own = known ? await changesSince(job, live.commit, target) : [];
 		const versionFile = join(job.root, "loomx/VERSION");
 		const version = nextVersion(live.version, readFileSync(versionFile, "utf8").trim(),
 			all.map(({ subject, body }) => `${subject}\n${body}`));

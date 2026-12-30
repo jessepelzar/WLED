@@ -5,6 +5,12 @@ merged pull request, or the first line of each commit.
 
 ## 1.0.36 (2026-12-30)
 
+- Edit the node name from the home page, access point follows it
+- Wi-Fi networks show right away and refresh by themselves
+- Default access point password is now loomx1234, boards already set up keep theirs
+- Access point password is only changed when one is typed
+- Settings pages load when a node name or password contains quotes
+- The loading spinner is visible again
 - Keep the LED type list open on the outputs page until a choice is made
 - Add white LED, off refresh and All outputs controls to the outputs page
 - Set the global settings apart from the single outputs

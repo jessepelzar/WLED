@@ -143,6 +143,23 @@ test('Publish builds, tests, publishes, verifies and records the release',async(
   assert.equal(await p.run(),'idle','the release commit is not offered');
   assert.equal(p.log('dialogs').length,1);
 });
+test('the changelog names work merged from branches, but not every commit of an update',async()=>{
+  const p=project('merged'); p.answer('Publish');
+  const side=(branch,merge,...subjects)=>{
+    git(p.work,'checkout','--quiet','-b',branch,'loomx');
+    for(const subject of subjects){
+      write(path.join(p.work,`${branch}-${subject.length}.txt`),subject); git(p.work,'add','-A'); git(p.work,'commit','--quiet','-m',subject);
+    }
+    git(p.work,'checkout','--quiet','loomx'); git(p.work,'merge','--quiet','--no-ff','-m',merge,branch);
+  };
+  side('names',"Merge branch 'names' into loomx",'Edit the node name','Tidy a test [skip release]');
+  side('pull','Merge pull request #7 from someone/pull\n\nFaster start','First try');
+  side('update',"Merge tag 'v16.0.1' into loomx",'WLED internals');
+  side('foreign',"Merge branch 'main' of github.com/wled/WLED into loomx",'More WLED internals');
+  git(p.work,'push','--quiet','origin','loomx');
+  assert.equal(await p.run(),'published');
+  assert.deepEqual([...p.log('launches')[0].changelog].sort(),['Edit the node name','Faster start (#7)','Updated the WLED base to 16.0.1']);
+});
 test('commit messages reach the dialog as data, never as script',async()=>{
   const p=project('quotes'); p.answer('Later');
   const subject='Fix "quotes" & do shell script "rm -rf ~" \\ $(touch x)';
