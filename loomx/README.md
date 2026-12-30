@@ -53,8 +53,8 @@ versioning, such as `1.0.0`. PlatformIO embeds that value in `/json/info`, while
 the Supabase publisher writes the same value to each controller manifest and
 release record.
 
-A push to `loomx` raises the version, updates `loomx/CHANGELOG.md`, builds and
-publishes all three boards. See "Releases" below.
+A release raises the version, updates `loomx/CHANGELOG.md` and publishes all
+three boards. See "Releases" below.
 
 Every PlatformIO build also verifies that the selected version is embedded in
 both controller binaries and writes clearly named local artifacts:
@@ -66,12 +66,72 @@ build_output/release/Loomx_WLED_<version>_VX8.bin
 
 ## Releases
 
-`.github/workflows/loomx-release.yml` runs on every push to `loomx`; pull requests
-get the same build without publishing. `loomx/tools/release.mjs` chooses the version,
-writes the changelog and packs the files, `loomx/tools/push-release.sh` puts the
-release commit and its `loomx-v` tag on `loomx`. Tests: `tools/loomx-release-test.js`.
+Releases come from the owner's Mac. A background job, `loomx/tools/mac-release.mjs`,
+checks `loomx` every 5 minutes. For a new commit it runs the tests and builds VX4,
+VX8 and VX8i, then asks on screen:
 
-The files reach the boards through the Supabase function in
+- **Publish** sends the update to every VX4, VX8 and VX8i over OTA. It runs
+  `Build and Upload WLED.command`, checks the published files, and pushes the new
+  version and changelog to `loomx` as `Release x.y.z [skip release]`.
+- **Later** (also Escape, or no answer for 30 minutes) asks again after 4 hours.
+- **Skip** does not ask for this commit again. Its changes go out with the next one.
+
+Nothing is published without the click. The version is the published one plus 1;
+`[minor]` or `[major]` in a commit message raises the others. Changes only to text
+files, `docs/`, `images/` or `loomx/VERSION` start nothing, and so does `[skip release]`
+in the newest commit message.
+
+**Pushing to `loomx` runs that code on the Mac** (tests and build, as the logged-in
+user), before anyone is asked. Give push access only to people you trust.
+
+A failed test or compile is not retried until a new commit. Downloads that fail and
+steps that time out are tried up to 3 times. A failed or cut-off publish is never
+repeated by itself: check what the boards see first. If the three `latest.json` files
+differ, releases stop until they match again. If Supabase cannot be reached (for
+example an expired `supabase login`), the job says so and asks after it works.
+
+A commit that was skipped or failed is not offered again, also not after a later
+change to text files only. To be asked about the newest commit of `loomx` after all:
+
+```sh
+node ~/loomx-mac-release/loomx/tools/mac-release.mjs --retry
+```
+
+Publishing still needs the click on **Publish**.
+
+### Install, pause, remove
+
+The job needs Node.js 20, git, Python 3, PlatformIO and the Supabase CLI (`supabase
+login` once), and git must be able to push to GitHub without asking. It uses its own
+clone, which it resets, so do not work in that folder. From any clone of this repository:
+
+```sh
+loomx/tools/install-mac-release.sh install ~/loomx-mac-release
+```
+
+The first run stops and tells you to put your `.env.wled-deploy` in that folder; run
+the same command again after that. It takes `PATH` from your Terminal, so run it again
+if you move Node.js or PlatformIO. Install and uninstall refuse while a pass is running,
+including while its question is on screen.
+
+```sh
+loomx/tools/install-mac-release.sh status      # loaded or not, and the saved state
+loomx/tools/install-mac-release.sh uninstall   # pause or remove; install resumes
+node ~/loomx-mac-release/loomx/tools/mac-release.mjs --test-build   # build only, never publishes
+```
+
+Logs are in `~/Library/Logs/Loomx Release/`, the state is in
+`~/Library/Application Support/Loomx Release/`. Tests: `tools/mac-release-test.js`.
+
+### GitHub workflow
+
+`.github/workflows/loomx-release.yml` tests and builds pushes and pull requests to
+`loomx` and publishes nothing. Starting it by hand on `loomx` releases from GitHub:
+`loomx/tools/release.mjs` chooses the version, writes the changelog and packs the files,
+and `loomx/tools/push-release.sh` puts the release commit and its `loomx-v` tag on
+`loomx`. Tests: `tools/loomx-release-test.js`. Do not use both at the same time.
+
+The workflow publishes through the Supabase function in
 `loomx/server/publish-firmware` (project loomx-control). It accepts only a signed
 GitHub token of this workflow on `loomx`, checks every file, refuses versions that are
 not newer, and changes `latest.json` last. No Supabase key is stored on GitHub. Deploy
@@ -82,12 +142,11 @@ deno test --allow-read loomx/server/publish-firmware/core.check.ts
 ```
 
 The job uses the GitHub environment `firmware-release`. Add yourself there as a
-required reviewer to approve each release before boards can see it.
+required reviewer to approve each release before boards can see it. If a release stops
+halfway, use "Re-run failed jobs"; it continues with the same files.
 
-If a release stops halfway, use "Re-run failed jobs"; it continues with the same files.
-
-`Build and Upload WLED.command` still publishes from a Mac without GitHub. Pull first,
-and commit and push `loomx/VERSION` afterwards, or the two will use the same numbers.
+You can still run `Build and Upload WLED.command` yourself. Pull first, and commit and
+push `loomx/VERSION` afterwards.
 
 ## Stable WLED updates
 

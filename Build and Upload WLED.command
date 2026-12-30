@@ -228,19 +228,39 @@ fi
 printf 'Loomx WLED — build selected models, then publish to Supabase\n'
 printf 'Repository: %s\n\n' "$launcher_directory"
 
+# Optional hooks for loomx/tools/mac-release.mjs: the exact version to publish and
+# a JSON array of changelog lines for latest.json. Checked before anything changes.
+if [[ -n "${LOOMX_RELEASE_VERSION:-}" ]]; then
+  [[ "$LOOMX_RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+    fail "LOOMX_RELEASE_VERSION must be a semantic version such as 1.0.0."
+fi
+if [[ -n "${LOOMX_CHANGELOG_FILE:-}" ]]; then
+  python3 - "$LOOMX_CHANGELOG_FILE" <<'PY' || fail "LOOMX_CHANGELOG_FILE is not a usable changelog."
+import json
+import pathlib
+import sys
+
+lines = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+if not isinstance(lines, list) or len(lines) > 100 or not all(
+    isinstance(line, str) and len(line) <= 200 for line in lines
+):
+    raise SystemExit("Expected a JSON array of at most 100 strings of 200 characters.")
+PY
+fi
+
 version_file="$launcher_directory/loomx/VERSION"
 [[ -f "$version_file" ]] || fail "Missing Loomx version file: $version_file"
 previous_loomx_version="$(tr -d '[:space:]' <"$version_file")"
 [[ "$previous_loomx_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
   fail "loomx/VERSION must contain a semantic version such as 1.0.0."
 loomx_version="$(
-  python3 - "$version_file" "$previous_loomx_version" <<'PY'
+  python3 - "$version_file" "$previous_loomx_version" "${LOOMX_RELEASE_VERSION:-}" <<'PY'
 import pathlib
 import sys
 
 path = pathlib.Path(sys.argv[1])
 major, minor, patch = (int(part) for part in sys.argv[2].split("."))
-version = f"{major}.{minor}.{patch + 1}"
+version = sys.argv[3] or f"{major}.{minor}.{patch + 1}"
 path.write_text(version + "\n", encoding="utf-8")
 print(version)
 PY
@@ -378,7 +398,7 @@ for environment in "${firmware_environments[@]}"; do
   latest_json="$temporary_directory/$model-latest.json"
 
   python3 - "$manifest" "$metadata_json" "$latest_json" "$public_url" \
-    "$SUPABASE_BUCKET" "$storage_path" <<'PY'
+    "$SUPABASE_BUCKET" "$storage_path" "${LOOMX_CHANGELOG_FILE:-}" <<'PY'
 import datetime
 import json
 import pathlib
@@ -408,6 +428,10 @@ release = {
 pathlib.Path(sys.argv[2]).write_text(json.dumps(release), encoding="utf-8")
 latest = dict(release)
 latest["branch"] = manifest["branch"]
+if sys.argv[7]:
+    latest["changelog"] = json.loads(
+        pathlib.Path(sys.argv[7]).read_text(encoding="utf-8")
+    )
 pathlib.Path(sys.argv[3]).write_text(
     json.dumps(latest, indent=2) + "\n", encoding="utf-8"
 )

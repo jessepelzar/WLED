@@ -9,8 +9,7 @@ web page. The code is on the `loomx` branch, which is the one you see first.
 | VX8 | QuinLED Dig-Octa Brainboard-32-8L v1 and v2, 8 outputs | `vx8` |
 | VX8i | QuinLED Dig-Octa Brainboard-32-8L v4, 8 outputs | `vx8i` |
 
-Only want the finished firmware? Take it from
-[Releases](https://github.com/jessepelzar/WLED/releases), or press
+Only want the finished firmware? Press
 **Setup > OTA updates > Check for update** on the board's page.
 
 ## Download
@@ -61,24 +60,24 @@ board's page: **Setup > OTA updates > Advanced: install a local firmware file**.
 4. Open a pull request to `loomx`. GitHub builds all three boards. Open the run
    under **Checks** and download `loomx-test-build` to try it on a board. Nothing is
    published yet.
-5. When the pull request is merged, the update is published.
+5. When the pull request is merged, the owner is asked whether to publish it.
 
 ## What happens after a push to `loomx`
 
-A merge or push to `loomx` starts [the build](https://github.com/jessepelzar/WLED/actions/workflows/loomx-release.yml):
+A Mac of the owner checks `loomx` every few minutes:
 
-1. It raises the version: 1.0.34 becomes 1.0.35. Put `[minor]` in a commit message
-   for 1.1.0, or `[major]` for 2.0.0.
-2. It adds the changes to [the changelog](CHANGELOG.md).
-3. It runs the tests and builds VX4, VX8 and VX8i. If anything fails, it stops here
+1. It runs the tests and builds VX4, VX8 and VX8i. If anything fails, it stops here
    and nothing is published.
-4. It creates a [release](https://github.com/jessepelzar/WLED/releases) with the update
-   file and the first-install file for each board, and their checksums.
-5. It publishes the update. Boards offer it under **Setup > OTA updates**. Nothing
-   installs by itself.
+2. It asks on screen. Boards get the update only after a click on **Publish**.
+3. It raises the version: 1.0.34 becomes 1.0.35. Put `[minor]` in a commit message
+   for 1.1.0, or `[major]` for 2.0.0.
+4. It publishes the update and adds the changes to [the changelog](CHANGELOG.md).
+   Boards offer it under **Setup > OTA updates**. Nothing installs by itself.
 
-Changes to text files (`.md`) alone don't start a release. `[skip release]` in the
-last commit message skips it too, and that change waits for the next release.
+Because your code runs on that Mac as soon as you push, push access to `loomx` is only
+for trusted people. Changes to text files (`.md`) alone don't start a release.
+`[skip release]` in the newest commit message skips it too, and that change waits for
+the next release. How to install, pause or remove the job: [README](README.md#releases).
 
 ## License
 
