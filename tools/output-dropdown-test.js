@@ -17,7 +17,7 @@ function cut(from,to){
 function page(view){
   const calls=[], element={classList:{toggle(){},contains:()=>false}};
   const context={
-    calls, MOCK:false, document:{}, rssi:-50, poll:null,
+    calls, MOCK:false, document:{}, rssi:-50, poll:null, debounced:{}, testOf:()=>null,
     S:{view,info:{networkConnected:true,wifiConnected:true,ssid:'Site',ip:'10.0.0.2',rssi:-50},
       ap:{ssid:'Loomx'},on:true,bri:128,col:[0,0,0],fx:0,live:false,liveOverride:0,test:null},
     $:()=>element, paintLive(){}, syncLive(){}, resumeBlack:()=>Promise.resolve(),
@@ -28,6 +28,7 @@ function page(view){
   context.syncNetworkInfo=()=>{context.S.info.rssi=context.rssi};
   vm.createContext(context);
   vm.runInContext(cut('function paintStatus(){',"$('#homeWifiConnect').onclick"),context);
+  vm.runInContext(cut('var powerSeq=0','function blackPayload(){'),context);
   vm.runInContext(cut('  setInterval(function(){\n    if(MOCK) return;','\n});\nwindow.LOOMX='),context);
   return context;
 }
